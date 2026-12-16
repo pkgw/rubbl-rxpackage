@@ -1326,10 +1326,7 @@ pub struct InputSpwInfo {
 
 impl InputSpwInfo {
     pub fn new(out_spw: usize, offset: usize) -> Self {
-        InputSpwInfo {
-            out_spw,
-            offset,
-        }
+        InputSpwInfo { out_spw, offset }
     }
 
     pub fn out_spw_id(&self) -> usize {
@@ -2080,7 +2077,9 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
 
             let maybe_out_rec = if let Some(idx) = field_id_to_dest_index.get_mut(&fieldid) {
                 Some(&mut out_tables[*idx])
-            } else { default_dest_index.map(|ddi| &mut out_tables[ddi]) };
+            } else {
+                default_dest_index.map(|ddi| &mut out_tables[ddi])
+            };
 
             if let Some(out_rec) = maybe_out_rec {
                 out_rec.table.add_rows(1)?;

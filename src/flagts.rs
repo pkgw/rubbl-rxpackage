@@ -85,9 +85,9 @@ pub fn do_cli(matches: &ArgMatches, _nbe: &mut dyn NotificationBackend) -> Resul
         let recast_time: u64 = time.to_bits();
 
         records.entry(recast_time).or_insert(TimeslotInfo {
-                    n_total: 0,
-                    n_flagged: 0,
-                });
+            n_total: 0,
+            n_flagged: 0,
+        });
 
         let state = records.get_mut(&recast_time).unwrap();
         let flag = in_row.get_cell::<Array<bool, Ix2>>("FLAG")?;
