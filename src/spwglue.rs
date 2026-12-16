@@ -20,7 +20,6 @@ use std::{
     fs::File,
     hash::Hash,
     marker::PhantomData,
-    mem,
     ops::{AddAssign, BitOrAssign, Range, Sub},
     path::{Path, PathBuf},
     str::FromStr,
@@ -38,7 +37,7 @@ mod mini_npy_parser {
         character::complete::{char, i64, multispace0, satisfy},
         combinator::{map, opt},
         multi::{many1, separated_list0},
-        sequence::{delimited, preceded, separated_pair},
+        sequence::{delimited, separated_pair},
         IResult, Parser,
     };
     use rubbl_core::num::DimFromShapeSlice;
@@ -1254,7 +1253,7 @@ impl<T: Clone + Debug + Eq + Hash> VisRecordIdentity<T> {
             processor_id: row.get_cell("PROCESSOR_ID")?,
             scan_number: row.get_cell("SCAN_NUMBER")?,
             state_id: row.get_cell("STATE_ID")?,
-            recast_time: unsafe { mem::transmute(time) },
+            recast_time: time.to_bits(),
         })
     }
 }

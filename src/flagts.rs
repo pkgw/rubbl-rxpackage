@@ -17,7 +17,7 @@ use rubbl_core::{
 use std::{
     self,
     collections::HashMap,
-    f64, io, mem,
+    f64, io,
     path::{Path, PathBuf},
 };
 
@@ -83,7 +83,7 @@ pub fn do_cli(matches: &ArgMatches, _nbe: &mut dyn NotificationBackend) -> Resul
 
     in_main_table.for_each_row(|in_row| {
         let time: f64 = in_row.get_cell("TIME")?;
-        let recast_time: u64 = unsafe { mem::transmute(time) };
+        let recast_time: u64 = time.to_bits();
 
         if !records.contains_key(&recast_time) {
             records.insert(
@@ -107,15 +107,15 @@ pub fn do_cli(matches: &ArgMatches, _nbe: &mut dyn NotificationBackend) -> Resul
 
     let iter = records.keys().sorted_by(|rc1, rc2| {
         // explicit type annotations to avoid accidentally transmuting &u64
-        let t1: f64 = unsafe { mem::transmute::<u64, f64>(**rc1) };
-        let t2: f64 = unsafe { mem::transmute::<u64, f64>(**rc2) };
+        let t1: f64 = f64::from_bits(**rc1);
+        let t2: f64 = f64::from_bits(**rc2);
         t1.partial_cmp(&t2).unwrap()
     });
 
     let mut t0 = f64::NAN;
 
     for recast_time in iter {
-        let time: f64 = unsafe { mem::transmute::<u64, f64>(*recast_time) };
+        let time: f64 = f64::from_bits(*recast_time);
         let state = records.get(recast_time).unwrap();
 
         if t0.is_nan() {
