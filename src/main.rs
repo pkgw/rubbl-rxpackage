@@ -47,7 +47,7 @@ fn main() {
                 Some(("show", m)) => do_show_cli(m, nbe),
                 Some(("spwglue", m)) => spwglue::do_cli(m, nbe),
                 Some((unknown, _)) => {
-                    return err_msg!("unrecognized sub-command \"{}\"", unknown);
+                    err_msg!("unrecognized sub-command \"{}\"", unknown)
                 }
                 None => {
                     // No sub-command provided.
@@ -120,7 +120,7 @@ pub fn do_show_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> R
         }
 
         Some((unknown, _)) => {
-            return err_msg!("unrecognized sub-command \"{}\"", unknown);
+            err_msg!("unrecognized sub-command \"{}\"", unknown)
         }
 
         None => {

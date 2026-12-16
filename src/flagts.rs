@@ -6,7 +6,6 @@
 use clap::{value_parser, Arg, ArgMatches, Command};
 use itertools::Itertools;
 use ndarray::Ix2;
-use pbr;
 use rubbl_casatables::{Table, TableOpenMode};
 use rubbl_core::{
     anyhow::{self, Result},
@@ -46,7 +45,7 @@ pub fn do_cli(matches: &ArgMatches, _nbe: &mut dyn NotificationBackend) -> Resul
     fn open_table(base: &Path, extension: &str, is_input: bool) -> Result<(PathBuf, Table)> {
         let mut p = base.to_owned();
 
-        if extension.len() > 0 {
+        if !extension.is_empty() {
             p.push(extension);
         }
 
@@ -59,14 +58,14 @@ pub fn do_cli(matches: &ArgMatches, _nbe: &mut dyn NotificationBackend) -> Resul
         let t = ctry!(Table::open(&p, mode);
                       "failed to open {} {}table \"{}\"",
                       if is_input { "input" } else { "output" },
-                      if extension.len() > 0 { "sub-" } else { "" },
+                      if !extension.is_empty() { "sub-" } else { "" },
                       p.display()
         );
 
         Ok((p, t))
     }
 
-    let (_, mut in_main_table) = open_table(&inpath, "", true)?;
+    let (_, mut in_main_table) = open_table(inpath, "", true)?;
 
     // Let's do it.
 
@@ -85,15 +84,10 @@ pub fn do_cli(matches: &ArgMatches, _nbe: &mut dyn NotificationBackend) -> Resul
         let time: f64 = in_row.get_cell("TIME")?;
         let recast_time: u64 = time.to_bits();
 
-        if !records.contains_key(&recast_time) {
-            records.insert(
-                recast_time,
-                TimeslotInfo {
+        records.entry(recast_time).or_insert(TimeslotInfo {
                     n_total: 0,
                     n_flagged: 0,
-                },
-            );
-        }
+                });
 
         let state = records.get_mut(&recast_time).unwrap();
         let flag = in_row.get_cell::<Array<bool, Ix2>>("FLAG")?;
