@@ -6,7 +6,6 @@
 use clap::{value_parser, Arg, ArgMatches, Command};
 use itertools::Itertools;
 use ndarray::Ix2;
-use pbr;
 use rubbl_casatables::{Table, TableOpenMode};
 use rubbl_core::{
     anyhow::{self, Result},
@@ -17,7 +16,7 @@ use rubbl_core::{
 use std::{
     self,
     collections::HashMap,
-    f64, io, mem,
+    f64, io,
     path::{Path, PathBuf},
 };
 
@@ -46,7 +45,7 @@ pub fn do_cli(matches: &ArgMatches, _nbe: &mut dyn NotificationBackend) -> Resul
     fn open_table(base: &Path, extension: &str, is_input: bool) -> Result<(PathBuf, Table)> {
         let mut p = base.to_owned();
 
-        if extension.len() > 0 {
+        if !extension.is_empty() {
             p.push(extension);
         }
 
@@ -59,14 +58,14 @@ pub fn do_cli(matches: &ArgMatches, _nbe: &mut dyn NotificationBackend) -> Resul
         let t = ctry!(Table::open(&p, mode);
                       "failed to open {} {}table \"{}\"",
                       if is_input { "input" } else { "output" },
-                      if extension.len() > 0 { "sub-" } else { "" },
+                      if !extension.is_empty() { "sub-" } else { "" },
                       p.display()
         );
 
         Ok((p, t))
     }
 
-    let (_, mut in_main_table) = open_table(&inpath, "", true)?;
+    let (_, mut in_main_table) = open_table(inpath, "", true)?;
 
     // Let's do it.
 
@@ -83,17 +82,12 @@ pub fn do_cli(matches: &ArgMatches, _nbe: &mut dyn NotificationBackend) -> Resul
 
     in_main_table.for_each_row(|in_row| {
         let time: f64 = in_row.get_cell("TIME")?;
-        let recast_time: u64 = unsafe { mem::transmute(time) };
+        let recast_time: u64 = time.to_bits();
 
-        if !records.contains_key(&recast_time) {
-            records.insert(
-                recast_time,
-                TimeslotInfo {
-                    n_total: 0,
-                    n_flagged: 0,
-                },
-            );
-        }
+        records.entry(recast_time).or_insert(TimeslotInfo {
+            n_total: 0,
+            n_flagged: 0,
+        });
 
         let state = records.get_mut(&recast_time).unwrap();
         let flag = in_row.get_cell::<Array<bool, Ix2>>("FLAG")?;
@@ -107,15 +101,15 @@ pub fn do_cli(matches: &ArgMatches, _nbe: &mut dyn NotificationBackend) -> Resul
 
     let iter = records.keys().sorted_by(|rc1, rc2| {
         // explicit type annotations to avoid accidentally transmuting &u64
-        let t1: f64 = unsafe { mem::transmute::<u64, f64>(**rc1) };
-        let t2: f64 = unsafe { mem::transmute::<u64, f64>(**rc2) };
+        let t1: f64 = f64::from_bits(**rc1);
+        let t2: f64 = f64::from_bits(**rc2);
         t1.partial_cmp(&t2).unwrap()
     });
 
     let mut t0 = f64::NAN;
 
     for recast_time in iter {
-        let time: f64 = unsafe { mem::transmute::<u64, f64>(*recast_time) };
+        let time: f64 = f64::from_bits(*recast_time);
         let state = records.get(recast_time).unwrap();
 
         if t0.is_nan() {

@@ -48,7 +48,6 @@
 
 use clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
 use ndarray::{Ix2, Zip};
-use pbr;
 use rubbl_casatables::{CasaDataType, Table, TableOpenMode, TableRow};
 use rubbl_core::{
     anyhow::{self, Result},
@@ -109,8 +108,8 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
                  "failed to open table \"{}\"", p.display()))
     }
 
-    let mut main_table = open_table(&mainpath, true)?;
-    let mut work_table = open_table(&workpath, false)?;
+    let mut main_table = open_table(mainpath, true)?;
+    let mut work_table = open_table(workpath, false)?;
 
     let n_rows = main_table.n_rows();
 
@@ -158,10 +157,10 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
         Ok(())
     }
 
-    check_cols(&mut main_table, &mainpath, &["FLAG", "MODEL_DATA"])?;
+    check_cols(&mut main_table, mainpath, &["FLAG", "MODEL_DATA"])?;
     check_cols(
         &mut work_table,
-        &workpath,
+        workpath,
         &["FLAG", "DATA", "MODEL_DATA", "CORRECTED_DATA"],
     )?;
 
@@ -199,10 +198,11 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
         value: &T,
         path: &Path,
     ) -> Result<()> {
-        Ok(ctry!(
+        let _: () = ctry!(
             table.put_cell(col_name, row, value);
             "failed to write column \"{}\" of row #{} of file \"{}\"", col_name, row, path.display()
-        ))
+        );
+        Ok(())
     }
 
     for row in 0..n_rows {
@@ -215,14 +215,14 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
             "failed to read row #{} from \"{}\"", row, workpath.display()
         );
 
-        let main_flag: Array<bool, Ix2> = getcell_context(&mut main_row, "FLAG", row, &mainpath)?;
+        let main_flag: Array<bool, Ix2> = getcell_context(&mut main_row, "FLAG", row, mainpath)?;
         let work_data: Array<Complex<f32>, Ix2> =
-            getcell_context(&mut work_row, "DATA", row, &workpath)?;
-        let work_flag: Array<bool, Ix2> = getcell_context(&mut work_row, "FLAG", row, &workpath)?;
+            getcell_context(&mut work_row, "DATA", row, workpath)?;
+        let work_flag: Array<bool, Ix2> = getcell_context(&mut work_row, "FLAG", row, workpath)?;
         let work_model: Array<Complex<f32>, Ix2> =
-            getcell_context(&mut work_row, "MODEL_DATA", row, &workpath)?;
+            getcell_context(&mut work_row, "MODEL_DATA", row, workpath)?;
         let mut work_corr: Array<Complex<f32>, Ix2> =
-            getcell_context(&mut work_row, "CORRECTED_DATA", row, &workpath)?;
+            getcell_context(&mut work_row, "CORRECTED_DATA", row, workpath)?;
 
         let mut peel_flag = main_flag | work_flag;
 
@@ -254,15 +254,15 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
                 }
             });
 
-        putcell_context(&mut main_table, "FLAG", row, &peel_flag, &mainpath)?;
+        putcell_context(&mut main_table, "FLAG", row, &peel_flag, mainpath)?;
 
         if incremental {
             let main_model: Array<Complex<f32>, Ix2> =
-                getcell_context(&mut main_row, "MODEL_DATA", row, &mainpath)?;
+                getcell_context(&mut main_row, "MODEL_DATA", row, mainpath)?;
             peel_model += &main_model;
         }
 
-        putcell_context(&mut main_table, "MODEL_DATA", row, &peel_model, &mainpath)?;
+        putcell_context(&mut main_table, "MODEL_DATA", row, &peel_model, mainpath)?;
         pb.inc();
     }
 

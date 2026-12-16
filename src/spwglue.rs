@@ -4,7 +4,6 @@
 use clap::{value_parser, Arg, ArgAction, ArgMatches, Command};
 use ndarray::{s, Ix1, Ix2};
 use num_traits::{Float, One, Signed, Zero};
-use pbr;
 use rubbl_casatables::{CasaDataType, CasaScalarData, Table, TableError, TableOpenMode, TableRow};
 use rubbl_core::{
     anyhow::{self, Error, Result},
@@ -20,7 +19,6 @@ use std::{
     fs::File,
     hash::Hash,
     marker::PhantomData,
-    mem,
     ops::{AddAssign, BitOrAssign, Range, Sub},
     path::{Path, PathBuf},
     str::FromStr,
@@ -38,7 +36,7 @@ mod mini_npy_parser {
         character::complete::{char, i64, multispace0, satisfy},
         combinator::{map, opt},
         multi::{many1, separated_list0},
-        sequence::{delimited, preceded, separated_pair},
+        sequence::{delimited, separated_pair},
         IResult, Parser,
     };
     use rubbl_core::num::DimFromShapeSlice;
@@ -75,7 +73,7 @@ mod mini_npy_parser {
         // read 10 bytes though, so we need to account for those in the total
         // length as well as for the length that remains to be read.
         let header_len = LittleEndian::read_u16(&preamble[8..]);
-        let aligned_len = ((header_len as usize + 10 + 15) / 16) * 16 - 10;
+        let aligned_len = (header_len as usize + 10).div_ceil(16) * 16 - 10;
 
         let mut header = vec![0; aligned_len];
         stream.read_exact(&mut header[..])?;
@@ -93,7 +91,7 @@ mod mini_npy_parser {
             }
         };
 
-        let pyinfo = match limited_py_literal(&header) {
+        let pyinfo = match limited_py_literal(header) {
             Ok((_, info)) => info,
 
             Err(e) => {
@@ -112,7 +110,7 @@ mod mini_npy_parser {
         };
 
         let descr = match pyinfo.get("descr") {
-            Some(&LimitedPyLiteral::String(ref s)) => s,
+            Some(LimitedPyLiteral::String(s)) => s,
             other => {
                 return err_msg!(
                     "bad NPY Python header: expected string item \"descr\" but got {:?}",
@@ -132,7 +130,7 @@ mod mini_npy_parser {
         };
 
         let py_shape = match pyinfo.get("shape") {
-            Some(&LimitedPyLiteral::List(ref ell)) => ell,
+            Some(LimitedPyLiteral::List(ell)) => ell,
             other => {
                 return err_msg!(
                     "bad NPY Python header: expected list item \"shape\" but got {:?}",
@@ -236,7 +234,7 @@ mod mini_npy_parser {
     }
 
     fn braindead_string_literal(input: &str) -> IResult<&str, LimitedPyLiteral> {
-        map(braindead_string_text, |s| LimitedPyLiteral::String(s)).parse(input)
+        map(braindead_string_text, LimitedPyLiteral::String).parse(input)
     }
 
     /// Note that we do not distinguish between tuples and lists.
@@ -258,7 +256,7 @@ mod mini_npy_parser {
                 )),
                 multispace0,
             ),
-            |items| LimitedPyLiteral::List(items),
+            LimitedPyLiteral::List,
         )
         .parse(input)
     }
@@ -939,7 +937,7 @@ mod main_table {
                 return Ok(());
             }
 
-            if let &Some(ref arr) = vis_factor {
+            if let Some(arr) = vis_factor {
                 self.buf *= &arr.view().to_shape((arr.len(), 1)).unwrap();
             }
 
@@ -994,7 +992,7 @@ mod main_table {
                 _ => col_name,
             };
 
-            if let &Some(ref arr) = vis_factor {
+            if let Some(arr) = vis_factor {
                 self.buf *= &arr.view().to_shape((arr.len(), 1)).unwrap();
             }
 
@@ -1088,12 +1086,12 @@ mod main_table {
                 {
                     let col_name = self.col_name();
 
-                    Ok(match self {
+                    match self {
                         $(
                             &mut VisDataColumn::$variant_name(ref mut s) =>
                                 s.process(col_name, data_mapping, in_spw, out_spw, row),
                         )+
-                    }?)
+                    }
                 }
 
                 fn emit(&mut self, data_mapping: DataMappingKind, vis_factor: &MaybeVisFactor,
@@ -1101,12 +1099,12 @@ mod main_table {
                 {
                     let col_name = self.col_name();
 
-                    Ok(match self {
+                    match self {
                         $(
                             &mut VisDataColumn::$variant_name(ref mut s) =>
                                 s.emit(col_name, data_mapping, vis_factor, table, row),
                         )+
-                    }?)
+                    }
                 }
 
                 fn reset(&mut self) {
@@ -1254,7 +1252,7 @@ impl<T: Clone + Debug + Eq + Hash> VisRecordIdentity<T> {
             processor_id: row.get_cell("PROCESSOR_ID")?,
             scan_number: row.get_cell("SCAN_NUMBER")?,
             state_id: row.get_cell("STATE_ID")?,
-            recast_time: unsafe { mem::transmute(time) },
+            recast_time: time.to_bits(),
         })
     }
 }
@@ -1328,10 +1326,7 @@ pub struct InputSpwInfo {
 
 impl InputSpwInfo {
     pub fn new(out_spw: usize, offset: usize) -> Self {
-        InputSpwInfo {
-            out_spw: out_spw,
-            offset: offset,
-        }
+        InputSpwInfo { out_spw, offset }
     }
 
     pub fn out_spw_id(&self) -> usize {
@@ -1354,9 +1349,9 @@ struct OutputRecordState<'a> {
 impl<'a> OutputRecordState<'a> {
     pub fn new(spw_info: &'a OutputSpwInfo, columns: Vec<VisDataColumn>) -> Self {
         Self {
-            spw_info: spw_info,
+            spw_info,
             n_input_spws_seen: 0,
-            columns: columns,
+            columns,
         }
     }
 
@@ -1546,7 +1541,7 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
         idx
     });
 
-    if destinations.len() == 0 {
+    if destinations.is_empty() {
         return err_msg!("must specify at least one destination path with `-f` or `-D`");
     }
 
@@ -1563,7 +1558,7 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
     let inv_sq_mean_bp = match matches.get_one::<PathBuf>("meanbp") {
         None => None,
         Some(meanbp_path) => {
-            let mut meanbp = ctry!(File::open(&meanbp_path);
+            let mut meanbp = ctry!(File::open(meanbp_path);
                                    "could not open meanbp file \"{}\"", meanbp_path.to_string_lossy());
             let mut arr: Array<f64, Ix1> = npy_stream_to_ndarray(&mut meanbp)?;
 
@@ -1593,7 +1588,7 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
     fn open_table(base: &Path, extension: &str, is_input: bool) -> Result<(PathBuf, Table)> {
         let mut p = base.to_owned();
 
-        if extension.len() > 0 {
+        if !extension.is_empty() {
             p.push(extension);
         }
 
@@ -1606,14 +1601,14 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
         let t = ctry!(Table::open(&p, mode);
                       "failed to open {} {}table \"{}\"",
                       if is_input { "input" } else { "output" },
-                      if extension.len() > 0 { "sub-" } else { "" },
+                      if !extension.is_empty() { "sub-" } else { "" },
                       p.display()
         );
 
         Ok((p, t))
     }
 
-    let (_, mut in_main_table) = open_table(&inpath, "", true)?;
+    let (_, mut in_main_table) = open_table(inpath, "", true)?;
 
     let col_names = ctry!(in_main_table.column_names();
                           "failed to get names of columns in \"{}\"", inpath.display());
@@ -1654,7 +1649,7 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
     // the miscellaneous tables Just In Case.
 
     {
-        let (_, mut in_pol_table) = open_table(&inpath, "POLARIZATION", true)?;
+        let (_, mut in_pol_table) = open_table(inpath, "POLARIZATION", true)?;
 
         let n_pol_types = in_pol_table.n_rows();
 
@@ -1678,7 +1673,7 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
     let mut in_spws: HashMap<usize, InputSpwInfo> = HashMap::new();
 
     {
-        let (in_spw_path, mut in_spw_table) = open_table(&inpath, "SPECTRAL_WINDOW", true)?;
+        let (in_spw_path, mut in_spw_table) = open_table(inpath, "SPECTRAL_WINDOW", true)?;
 
         let n_in_spws = in_spw_table.n_rows();
 
@@ -1721,7 +1716,7 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
 
             if n == "NUM_CHAN" {
                 // A bit inefficient since we reread the column but whatever.
-                let num_chans = in_spw_table.get_col_as_vec::<i32>(&n)?;
+                let num_chans = in_spw_table.get_col_as_vec::<i32>(n)?;
 
                 for (i, out_spw) in out_spws.iter_mut().enumerate() {
                     for in_spw_num in out_spw.spw_indices() {
@@ -1767,7 +1762,7 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
     let mut ddid_to_in_spw_id = HashMap::new();
 
     {
-        let (_, mut in_ddid_table) = open_table(&inpath, "DATA_DESCRIPTION", true)?;
+        let (_, mut in_ddid_table) = open_table(inpath, "DATA_DESCRIPTION", true)?;
 
         let flag_row = in_ddid_table.get_col_as_vec::<bool>("FLAG_ROW")?;
         let pol_id = in_ddid_table.get_col_as_vec::<i32>("POLARIZATION_ID")?;
@@ -1849,7 +1844,7 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
     // our lamebrained handling of the SOURCE table.
 
     let n_fields = {
-        let (_, in_field_table) = open_table(&inpath, "FIELD", true)?;
+        let (_, in_field_table) = open_table(inpath, "FIELD", true)?;
         in_field_table.n_rows() as usize
     };
 
@@ -1860,7 +1855,7 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
     // output, making sure to renumber the SPECTRAL_WINDOW_ID appropriately.
 
     {
-        let (_in_src_path, mut in_src_table) = open_table(&inpath, "SOURCE", true)?;
+        let (_in_src_path, mut in_src_table) = open_table(inpath, "SOURCE", true)?;
 
         // First destination ...
 
@@ -1911,7 +1906,7 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
     // why feeds are tied to spectral windows but here we are.)
 
     {
-        let (_, mut in_feed_table) = open_table(&inpath, "FEED", true)?;
+        let (_, mut in_feed_table) = open_table(inpath, "FEED", true)?;
 
         // First destination ...
 
@@ -1951,7 +1946,7 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
     // OK!
 
     {
-        let (_, mut in_cd_table) = open_table(&inpath, "CALDEVICE", true)?;
+        let (_, mut in_cd_table) = open_table(inpath, "CALDEVICE", true)?;
 
         // First destination ...
 
@@ -2000,7 +1995,7 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
             "SPECTRAL_WINDOW" => {}
             "SYSPOWER" => {} // large and my pipeline pre-applies it!
             n => {
-                let (_, mut in_misc_table) = open_table(&inpath, n, true)?;
+                let (_, mut in_misc_table) = open_table(inpath, n, true)?;
 
                 for dest in &destinations {
                     let (_, mut out_misc_table) = open_table(dest, n, false)?;
@@ -2041,7 +2036,7 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
         for n in &col_names {
             if n == "MODEL_DATA" || n == "CORRECTED_DATA" {
                 for rec in &mut out_tables {
-                    ctry!(rec.table.remove_column(&n);
+                    ctry!(rec.table.remove_column(n);
                           "couldn\'t remove column {} from \"{}\"",
                           n, rec.path.display());
                 }
@@ -2049,7 +2044,7 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
         }
     }
 
-    in_main_table.for_each_row(|mut in_row| {
+    in_main_table.for_each_row(|in_row| {
         let ddid = in_row.get_cell::<i32>("DATA_DESC_ID")?;
         let in_spw_id = match ddid_to_in_spw_id.get(&(ddid as usize)) {
             Some(i) => i,
@@ -2059,9 +2054,9 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
         };
 
         let fieldid = in_row.get_cell::<i32>("FIELD_ID")?;
-        let in_spw_info = in_spws.get(&in_spw_id).unwrap();
+        let in_spw_info = in_spws.get(in_spw_id).unwrap();
         let out_spw_id = in_spw_info.out_spw_id();
-        let row_ident = VisRecordIdentity::create(out_spw_id, &mut in_row, last_time)?;
+        let row_ident = VisRecordIdentity::create(out_spw_id, in_row, last_time)?;
 
         if !records_in_progress.contains_key(&row_ident) {
             let state = match state_pool.pop() {
@@ -2074,7 +2069,7 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
 
         let record_complete = {
             let state = records_in_progress.get_mut(&row_ident).unwrap();
-            state.process(data_mapping, in_spw_info, &mut in_row)?
+            state.process(data_mapping, in_spw_info, in_row)?
         };
 
         if record_complete {
@@ -2082,10 +2077,8 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
 
             let maybe_out_rec = if let Some(idx) = field_id_to_dest_index.get_mut(&fieldid) {
                 Some(&mut out_tables[*idx])
-            } else if let Some(ddi) = default_dest_index {
-                Some(&mut out_tables[ddi])
             } else {
-                None
+                default_dest_index.map(|ddi| &mut out_tables[ddi])
             };
 
             if let Some(out_rec) = maybe_out_rec {
@@ -2114,7 +2107,7 @@ pub fn do_cli(matches: &ArgMatches, nbe: &mut dyn NotificationBackend) -> Result
 
     // All done!
 
-    if records_in_progress.len() != 0 {
+    if !records_in_progress.is_empty() {
         rn_severe!(
             nbe,
             "there were {} unfinished records left over at the end",

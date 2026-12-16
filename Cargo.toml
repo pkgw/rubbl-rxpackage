@@ -7,11 +7,11 @@ edition = "2018"
 [dependencies]
 byteorder = "^1.1"
 clap = { version = "^4", features = ["cargo"] }
-itertools = "^0.14"
-ndarray = "^0.16"
+itertools = "0.16"
+ndarray = "0.17"
 nom = "^8"
 num-traits = "^0.2"
 pbr = "^1.0"
-rubbl_casatables = "^0.9"
-rubbl_core = { version = "^0.5", features = ["anyhow", "notifications"] }
+rubbl_casatables = "0.11"
+rubbl_core = { version = "0.6", features = ["anyhow", "notifications"] }
 thiserror = "2.0.12"
